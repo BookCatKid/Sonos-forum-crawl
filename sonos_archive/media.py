@@ -25,7 +25,7 @@ import sqlite3
 import tarfile
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from urllib.request import (HTTPRedirectHandler, HTTPCookieProcessor,
                             Request, build_opener)
 
@@ -33,6 +33,9 @@ from urllib.request import (HTTPRedirectHandler, HTTPCookieProcessor,
 EXACT_HOSTS = frozenset({
     "uploads-eu-west-1.insided.com",
     "uploads-eu-west-1.almostinsided.com",
+    "attachments-eu-west-1.insided.com",
+    "i.ytimg.com",
+    "i.vimeocdn.com",
     "d2r1vs3d9006ap.cloudfront.net",
     "d3odp2r1osuwn0.cloudfront.net",
     "cdn.jsdelivr.net",
@@ -81,7 +84,19 @@ def normalize_url(url: str, base: str) -> str | None:
 
 
 def approved_host(url: str) -> bool:
-    host = (urlsplit(url).hostname or "").lower()
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    # The public attachment link redirects to a signed provider CDN URL.
+    # Allow only this exact read-only download route, not arbitrary forum URLs.
+    if host in {"en.community.sonos.com", "de.community.sonos.com",
+                "nl.community.sonos.com"}:
+        query = parse_qs(parts.query, keep_blank_values=True)
+        uuid = query.get("file_uuid", [])
+        return (parts.scheme == "https" and parts.path == "/topic/trackAttachment"
+                and set(query) == {"file_uuid", "redirect"}
+                and query["redirect"] == ["1"] and len(uuid) == 1
+                and re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",
+                                 uuid[0]) is not None)
     return host in EXACT_HOSTS or any(host.endswith(s) for s in SUFFIX_HOSTS)
 
 
@@ -141,12 +156,15 @@ def discover_media(db: sqlite3.Connection) -> dict[str, dict]:
                     name = att.get(field)
                     if not isinstance(name, str) or not name:
                         continue
-                    if "/" in name or "\\" in name or name in (".", ".."):
-                        # Full URLs and nested paths need explicit review,
-                        # never blindly concatenate untrusted attachment names.
-                        continue
-                    root = f"https://uploads-eu-west-1.insided.com/sonos-{locale}/attachment/"
-                    u = normalize_url(root + quote(name), root)
+                    # The frontend uses absolute attachment URLs verbatim,
+                    # and prefixes only legacy relative filenames with its CDN.
+                    if name.startswith(("https://", "http://")):
+                        u = normalize_url(name, base)
+                    else:
+                        if "/" in name or "\\" in name or name in (".", ".."):
+                            continue
+                        root = f"https://uploads-eu-west-1.insided.com/sonos-{locale}/attachment/"
+                        u = normalize_url(root + quote(name), root)
                     if u:
                         result.setdefault(u, {"origin": "attachment", "host": host})
     return result

@@ -42,6 +42,33 @@ class MediaTests(unittest.TestCase):
             self.assertTrue(any(u.endswith("/"+name) for u in refs))
         self.assertFalse(any("127.0.0.1" in u for u in refs))
 
+    def test_absolute_attachment_metadata_is_inventoried(self):
+        url = (f"https://{HOST}/topic/trackAttachment?"
+               "file_uuid=26aff3ca-4e21-486e-98e9-a9f09ea49541&redirect=1")
+        thumb = "https://i.ytimg.com/vi/example/hqdefault.jpg"
+        video = "https://www.youtube.com/watch?v=example"
+        self.assertTrue(media.approved_host("https://i.vimeocdn.com/video/example.jpg"))
+        direct = "https://attachments-eu-west-1.insided.com/example/file.pdf?E"
+        self.store.add_reply(HOST, "15", "2", "1002", None, "bob",
+            "2026-01-01", 0, canon({"content": "<p>Attachments</p>",
+                "attachments": [
+                    {"type": "pdf", "source": url, "source_thumb": direct},
+                    {"type": "video", "source": video, "source_thumb": thumb},
+                    {"source": "http://127.0.0.1/private.pdf"},
+                    {"source": "../escape.pdf"},
+                ]}), 1)
+        refs = media.discover_media(self.store.db)
+        for asset in (url, thumb, video, direct):
+            self.assertEqual(refs[asset]["origin"], "attachment")
+        self.assertEqual(len(refs), 8)
+        for asset in (url, thumb, direct):
+            self.assertTrue(media.approved_host(asset))
+        self.assertFalse(media.approved_host(video))
+        self.assertFalse(media.approved_host(url.replace("redirect=1", "redirect=0")))
+        self.assertFalse(media.approved_host(url + "&other=1"))
+        self.assertFalse(media.approved_host(url.replace("/topic/trackAttachment", "/settings")))
+        self.assertFalse(media.approved_host(url.replace("26aff3ca-4e21-486e-98e9-a9f09ea49541", "bad")))
+
     def test_rejects_private_and_untrusted_sources(self):
         self.assertIsNone(media.normalize_url("http://127.0.0.1/x","https://x/"))
         self.assertIsNone(media.normalize_url("http://[::1]/","https://x/"))
