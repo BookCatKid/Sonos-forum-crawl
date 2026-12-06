@@ -198,6 +198,11 @@ def build_snapshot(store, hosts, stage_dir, previous_tag, since_seq, run_id):
     frozen = Store(stage)
     frozen.raw_root = store.raw_root
     try:
+        # Older crawlers accumulated reply counts across refreshes even
+        # when an existing reply row was replaced. Checkpoints can also
+        # capture a task before its cached counter is reconciled.
+        # Derive the count from the same frozen rows as replies.jsonl.
+        frozen.reconcile_reply_counts()
         write_exports(frozen, stage)
         cov = coverage(frozen, hosts)
         counts = frozen.counts()

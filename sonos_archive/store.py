@@ -400,6 +400,17 @@ class Store:
                 [(host, "replies", str(pid), url % pid, payload, at)
                  for pid in public_ids])
 
+    def reconcile_reply_counts(self):
+        """Synchronize cached counts with the distinct archived reply rows."""
+        count = (
+            "(SELECT COUNT(*) FROM replies r WHERE r.host=topics.host "
+            "AND r.topic_public_id=topics.public_id)"
+        )
+        with self.db:
+            self.db.execute(
+                f"UPDATE topics SET replies_seen={count} "
+                f"WHERE replies_seen!={count}")
+
     def topic_counts(self, host):
         row = self.db.execute(
             "SELECT COUNT(*) total,"

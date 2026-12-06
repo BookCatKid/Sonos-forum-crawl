@@ -610,6 +610,34 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue(blob.exists())
         store2.close()
 
+    def test_snapshot_reconciles_stale_reply_counts(self):
+        import tarfile
+
+        self.store.set_topic_replies(HOST, "5001", replies_seen=343)
+        self.store.set_topic_replies(HOST, "5002", replies_seen=0)
+        stage, manifest = publish.build_snapshot(
+            self.store, [HOST], self.tmp / "reconciled", None, -1, "t")
+        with tarfile.open(stage / "state.tar.gz") as archive:
+            topics = {
+                row["public_id"]: row
+                for row in map(json.loads, archive.extractfile("topics.jsonl"))
+            }
+            replies = list(map(json.loads, archive.extractfile("replies.jsonl")))
+        self.assertEqual(topics["5001"]["replies_seen"], 2)
+        self.assertEqual(topics["5002"]["replies_seen"], 2)
+        self.assertEqual(manifest["counts"]["replies"], len(replies))
+        self.assertEqual(self.store.topic(HOST, "5001")["replies_seen"], 343)
+
+        restored = self.tmp / "reconciled-restored"
+        publish.restore_into(restored, stage / "state.tar.gz")
+        store = Store(restored)
+        try:
+            self.assertEqual(store.topic(HOST, "5001")["replies_seen"], 2)
+            self.assertEqual(store.topic(HOST, "5002")["replies_seen"], 2)
+            self.assertEqual(store.counts()["replies"], len(replies))
+        finally:
+            store.close()
+
     def test_incremental_raw_tar(self):
         remote = publish.LocalRemote(self.tmp / "remote")
         stage1, m1 = publish.build_snapshot(self.store, [HOST], self.tmp / "s1", None, -1, "t")
