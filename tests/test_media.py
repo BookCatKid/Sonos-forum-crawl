@@ -42,6 +42,23 @@ class MediaTests(unittest.TestCase):
             self.assertTrue(any(u.endswith("/"+name) for u in refs))
         self.assertFalse(any("127.0.0.1" in u for u in refs))
 
+    def test_topic_featured_images_are_inventoried(self):
+        featured = CDN + "article_thumb.jpg"
+        self.store.upsert_topic(HOST, "16",
+            {"title": "Article", "url": f"https://{HOST}/forum/article-16"},
+            canon({"content": "<p>Article without inline image</p>",
+                   "featuredImage": featured,
+                   "featuredImageAltText": "Article illustration"}),
+            1, "2026-01-01")
+        self.store.upsert_topic(HOST, "17",
+            {"title": "Invalid image", "url": f"https://{HOST}/forum/article-17"},
+            canon({"content": "<p>Article</p>",
+                   "featuredImage": "http://127.0.0.1/private.jpg"}),
+            1, "2026-01-01")
+        refs = media.discover_media(self.store.db)
+        self.assertEqual(refs[featured], {"origin": "featured", "host": HOST})
+        self.assertEqual(len(refs), 5)
+
     def test_absolute_attachment_metadata_is_inventoried(self):
         url = (f"https://{HOST}/topic/trackAttachment?"
                "file_uuid=26aff3ca-4e21-486e-98e9-a9f09ea49541&redirect=1")

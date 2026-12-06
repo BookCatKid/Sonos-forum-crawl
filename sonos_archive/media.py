@@ -148,6 +148,13 @@ def discover_media(db: sqlite3.Connection) -> dict[str, dict]:
                 u = normalize_url(raw, base)
                 if u:
                     result.setdefault(u, {"origin": "embedded", "host": host})
+            # Topic cards render featuredImage independently of body HTML.
+            # Keep the source URL, rather than each generated resize variant.
+            featured = data.get("featuredImage")
+            if table == "topics" and isinstance(featured, str) and featured:
+                u = normalize_url(featured, base)
+                if u:
+                    result.setdefault(u, {"origin": "featured", "host": host})
             locale = host.partition(".")[0]
             for att in data.get("attachments") or ():
                 if not isinstance(att, dict):
